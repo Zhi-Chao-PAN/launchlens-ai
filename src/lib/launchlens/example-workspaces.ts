@@ -44,6 +44,7 @@ export const exampleWorkspaces: ExampleWorkspace[] = sampleBriefs.map(
         evidence: [
           {
             id: "activation-interviews",
+            origin: "built-in-sample",
             source: "5 founder interviews",
             signal: "supports",
             weight: "moderate",
@@ -52,6 +53,7 @@ export const exampleWorkspaces: ExampleWorkspace[] = sampleBriefs.map(
           },
           {
             id: "activation-prototype",
+            origin: "built-in-sample",
             source: "Prototype walkthrough",
             signal: "supports",
             weight: "moderate",
@@ -72,6 +74,7 @@ export const exampleWorkspaces: ExampleWorkspace[] = sampleBriefs.map(
         evidence: [
           {
             id: "clinic-shadowing",
+            origin: "built-in-sample",
             source: "Clinic workflow shadowing",
             signal: "neutral",
             weight: "moderate",
@@ -94,6 +97,7 @@ export const exampleWorkspaces: ExampleWorkspace[] = sampleBriefs.map(
         evidence: [
           {
             id: "creator-message-test",
+            origin: "built-in-sample",
             source: "Landing-page message test",
             signal: "challenges",
             weight: "moderate",

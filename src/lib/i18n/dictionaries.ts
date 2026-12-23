@@ -867,6 +867,8 @@ export type DictionaryKey =
   | "vBoard.newHypothesisPlaceholder"
   | "vBoard.newHypothesisDup"
   | "vBoard.newHypothesisTooShort"
+  | "vBoard.newHypothesisTooLong"
+  | "vBoard.hypothesisLimit"
   | "vBoard.tagPlaceholder"
   | "vBoard.removeTagAria"
   | "vBoard.cancel"
@@ -933,6 +935,7 @@ export type DictionaryKey =
   | "vBoard.weightCycleTitle"
   | "vBoard.weightCycleShort"
   | "vBoard.evidenceListAria"
+  | "evidence.builtInSample"
   | "vBoard.noEvidence"
   | "vBoard.evidenceSourceAria"
   | "vBoard.evidenceLabel"
@@ -1683,6 +1686,8 @@ const en: Dict = {
   "vBoard.newHypothesisPlaceholder": "What assumption do you want to validate?",
   "vBoard.newHypothesisDup": "An identical hypothesis already exists.",
   "vBoard.newHypothesisTooShort": "Use at least 5 characters.",
+  "vBoard.newHypothesisTooLong": "Shorten the hypothesis to {max} characters or fewer.",
+  "vBoard.hypothesisLimit": "This board holds {max} hypotheses. Remove one to make room.",
   "vBoard.tagPlaceholder": "Add tags (press Enter to add, e.g. acquisition)",
   "vBoard.removeTagAria": "Remove tag {tag}",
   "vBoard.cancel": "Cancel",
@@ -1749,6 +1754,7 @@ const en: Dict = {
   "vBoard.weightCycleTitle": "Tap to cycle weight: strong -> moderate -> anecdotal",
   "vBoard.weightCycleShort": "Wgt",
   "vBoard.evidenceListAria": "Evidence items",
+  "evidence.builtInSample": "Built-in sample",
   "vBoard.noEvidence": "No evidence recorded yet. Add an interview signal, metric, or market observation.",
   "vBoard.evidenceSourceAria": "Evidence source",
   "vBoard.evidenceLabel": "Evidence",
@@ -2719,6 +2725,8 @@ const zhCN: Dict = {
   "vBoard.newHypothesisPlaceholder": "你想验证什么假设？",
   "vBoard.newHypothesisDup": "已存在相同的假设。",
   "vBoard.newHypothesisTooShort": "请至少使用 5 个字符。",
+  "vBoard.newHypothesisTooLong": "请将假设缩短到 {max} 个字符以内。",
+  "vBoard.hypothesisLimit": "此验证板最多可保存 {max} 条假设，请先移除一条。",
   "vBoard.tagPlaceholder": "添加标签（按 Enter 添加，例如 acquisition）",
   "vBoard.removeTagAria": "移除标签 {tag}",
   "vBoard.cancel": "取消",
@@ -2785,6 +2793,7 @@ const zhCN: Dict = {
   "vBoard.weightCycleTitle": "点击循环权重：强 -> 中等 -> 轶事",
   "vBoard.weightCycleShort": "权重",
   "vBoard.evidenceListAria": "证据列表",
+  "evidence.builtInSample": "内置样例",
   "vBoard.noEvidence": "尚未记录证据。添加访谈信号、指标或市场观察。",
   "vBoard.evidenceSourceAria": "证据来源",
   "vBoard.evidenceLabel": "证据",

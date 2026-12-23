@@ -1,4 +1,5 @@
 import type { LaunchLensWorkspace } from "./types";
+import { formatEvidenceSource } from "./evidence-labels";
 import {
   taskIdentity,
   type WorkspaceExecutionState,
@@ -55,7 +56,7 @@ export function workspaceToMarkdown(
               ? experiment.evidence
                   .map(
                     (item) =>
-                      `  - ${item.signal}: ${item.note} (${item.source}, ${item.observedAt})`,
+                      `  - ${item.signal}: ${item.note} (${formatEvidenceSource(item)}, ${item.observedAt})`,
                   )
                   .join("\n")
               : "  - No evidence recorded";

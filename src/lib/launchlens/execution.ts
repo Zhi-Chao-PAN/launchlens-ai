@@ -39,6 +39,7 @@ export type ValidationEvidence = {
   id: string;
   note: string;
   source: string;
+  origin?: "built-in-sample";
   signal: EvidenceSignal;
   weight: EvidenceWeight;
   observedAt: string;
@@ -131,8 +132,11 @@ const EVIDENCE_SIGNALS = new Set<EvidenceSignal>([
   "neutral",
 ]);
 const EVIDENCE_WEIGHTS = new Set<EvidenceWeight>(["anecdotal", "moderate", "strong"]);
-const MAX_EXPERIMENTS = 24;
-const MAX_EVIDENCE_PER_EXPERIMENT = 8;
+export const MAX_EXPERIMENTS = 24;
+export const MAX_ASSUMPTION_CHARS = 2_000;
+// The database migration used this timestamp for rows predating the validation board.
+const LEGACY_EMPTY_BOARD_AT = "1970-01-01T00:00:00.000Z";
+export const MAX_EVIDENCE_PER_EXPERIMENT = 8;
 const MAX_EXECUTION_STATE_CHARS = 80_000;
 const MAX_ID_CHARS = 80;
 const MAX_SHORT_TEXT_CHARS = 160;
@@ -234,6 +238,7 @@ function normalizeEvidence(value: unknown): ValidationEvidence | null {
     id,
     note,
     source,
+    ...(value.origin === "built-in-sample" ? { origin: value.origin } : {}),
     observedAt,
     pinned,
     signal,
@@ -243,8 +248,7 @@ function normalizeEvidence(value: unknown): ValidationEvidence | null {
 
 function normalizeExperiment(
   value: unknown,
-  assumption: string,
-  fallback: ValidationExperiment,
+  index: number,
   taskIds: Set<string>,
 ): ValidationExperiment | null {
   if (!isRecord(value) || !Array.isArray(value.evidence)) {
@@ -256,6 +260,7 @@ function normalizeExperiment(
   }
 
   const id = boundedString(value.id, MAX_ID_CHARS);
+  const assumption = boundedString(value.assumption, MAX_ASSUMPTION_CHARS);
   const status = value.status as ExperimentStatus;
   const confidence = value.confidence as ConfidenceLevel;
   const decision = boundedString(value.decision, MAX_TEXT_CHARS);
@@ -274,6 +279,7 @@ function normalizeExperiment(
   });
   if (
     id === null ||
+    assumption === null ||
     !EXPERIMENT_STATUSES.has(status) ||
     !CONFIDENCE_LEVELS.has(confidence) ||
     decision === null ||
@@ -292,7 +298,7 @@ function normalizeExperiment(
         .slice(0, 8)
     : [];
   const experiment = {
-    id: id || fallback.id,
+    id: id || assumptionIdentity(assumption, index),
     assumption,
     status,
     confidence,
@@ -303,6 +309,7 @@ function normalizeExperiment(
     evidence: evidence as ValidationEvidence[],
     tags: Array.from(new Set(rawTags)),
     archived,
+    ...(value.pinned === true ? { pinned: true } : {}),
     history: normalizedHistory.length ? normalizedHistory : [],
   };
   const decisionBrief = normalizeDecisionBrief(
@@ -350,60 +357,33 @@ export function normalizeExecutionState(
     return null;
   }
 
-  if (value.experiments.length === 0) {
+  if (value.experiments.length === 0 && updatedAt === LEGACY_EMPTY_BOARD_AT) {
     return createExecutionState(workspace);
-  }
-
-  if (value.experiments.length !== workspace.assumptions.length) {
-    return null;
   }
 
   const taskIds = new Set(
     workspace.tasks.map((task, index) => taskIdentity(task, index)),
   );
-  const remaining = [...value.experiments];
-  const experiments = workspace.assumptions.map((assumption, index) => {
-    const fallback = defaultExperiment(assumption, index, workspace.tasks, workspace.generatedAt);
-    const matchIndex = remaining.findIndex(
-      (item) => isRecord(item) && item.assumption === assumption,
-    );
-    const exactMatch =
-      matchIndex >= 0 ? remaining.splice(matchIndex, 1)[0] : null;
-
-    return normalizeExperiment(
-      exactMatch,
-      assumption,
-      fallback,
-      taskIds,
-    );
-  });
-
-  const normalizedExperiments = experiments as ValidationExperiment[];
-  const experimentIds = normalizedExperiments.map((item) => item?.id);
-  const evidenceIds = normalizedExperiments.flatMap(
-    (item) => item?.evidence.map((evidence) => evidence.id) ?? [],
+  // The founder can add, remove, or reorder experiments independently of the generated plan.
+  const experiments = value.experiments.map((item, index) =>
+    normalizeExperiment(item, index, taskIds),
+  );
+  if (!experiments.every((item) => item !== null)) {
+    return null;
+  }
+  const experimentIds = experiments.map((item) => item.id);
+  const evidenceIds = experiments.flatMap(
+    (item) => item.evidence.map((evidence) => evidence.id),
   );
 
   if (
-    experiments.some((experiment) => experiment === null) ||
     new Set(experimentIds).size !== experimentIds.length ||
     new Set(evidenceIds).size !== evidenceIds.length
   ) {
     return null;
   }
-
-
-  // v0 -> v1 migration: add default weight to evidence items, default tags
-  const migratedExperiments = normalizedExperiments.map((experiment) => ({
-    ...experiment,
-    evidence: experiment.evidence.map((ev) => ({
-      ...ev,
-      weight: "moderate" as EvidenceWeight,
-    })),
-    tags: Array.isArray(experiment.tags) ? experiment.tags : [],
-  }));
   const normalized = {
-    experiments: migratedExperiments,
+    experiments,
     updatedAt,
   };
 
@@ -589,35 +569,24 @@ export function normalizeSharedExecutionState(
 
   const updatedAt = normalizedDate(value.updatedAt);
 
-  if (
-    !updatedAt
-  ) {
+  if (!updatedAt || value.experiments.length > MAX_EXPERIMENTS) {
     return null;
   }
 
-  if (value.experiments.length === 0) {
+  if (value.experiments.length === 0 && updatedAt === LEGACY_EMPTY_BOARD_AT) {
     return summarizeExecutionState(createExecutionState(workspace));
-  }
-
-  if (value.experiments.length !== workspace.assumptions.length) {
-    return null;
   }
 
   const taskIds = new Set(
     workspace.tasks.map((task, index) => taskIdentity(task, index)),
   );
-  const remaining = [...value.experiments];
-  const experiments = workspace.assumptions.map((assumption) => {
-    const matchIndex = remaining.findIndex(
-      (item) => isRecord(item) && item.assumption === assumption,
-    );
-    const item = matchIndex >= 0 ? remaining.splice(matchIndex, 1)[0] : null;
-
+  const experiments = value.experiments.map((item: unknown) => {
     if (!isRecord(item)) {
       return null;
     }
 
     const id = boundedString(item.id, MAX_ID_CHARS);
+    const assumption = boundedString(item.assumption, MAX_ASSUMPTION_CHARS);
     const status = item.status as ExperimentStatus;
     const confidence = item.confidence as ConfidenceLevel;
     const confidenceManual = item.confidenceManual === true;
@@ -630,6 +599,7 @@ export function normalizeSharedExecutionState(
 
     if (
       id === null ||
+      assumption === null ||
       !EXPERIMENT_STATUSES.has(status) ||
       !CONFIDENCE_LEVELS.has(confidence) ||
       decision === null ||
@@ -658,12 +628,15 @@ export function normalizeSharedExecutionState(
     };
   });
 
-  if (experiments.some((experiment) => experiment === null)) {
+  if (!experiments.every((experiment) => experiment !== null)) {
+    return null;
+  }
+  if (new Set(experiments.map((experiment) => experiment.id)).size !== experiments.length) {
     return null;
   }
 
   return {
-    experiments: experiments as SharedValidationExperiment[],
+    experiments,
     updatedAt,
   };
 }

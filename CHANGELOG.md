@@ -114,6 +114,13 @@ tags are cut for milestone demos.
 - Evidence list sorts newest-first, with 44px touch-target delete buttons on mobile
 
 ### Fixed
+- Built-in example observations now identify their source on evidence cards,
+  in decision citations, and in private workspace, board and hypothesis exports.
+- The workspace uses system fonts so a fresh production build can run offline
+  once its locked dependencies are installed.
+- Recording evidence now saves the observation and its history entry together.
+  Refreshing a workspace restores the founder's edited validation board, including
+  custom hypotheses, evidence weights, decisions, and the last open card.
 - Overlay-stack `pushOverlay` handles are now idempotent, preventing a
   StrictMode double-invoke from underflowing the Escape-stack counter
 - `launchlens-fade-in` keyframe registered defensively in `@theme` so future

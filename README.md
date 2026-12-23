@@ -103,6 +103,13 @@ Press `?` anywhere in the app to see the shortcuts help panel. Shortcuts are aut
 
 The app includes deterministic example workspaces for B2B SaaS activation, clinic admin, and creator commerce. Their validation stories intentionally cover supported, testing, and refuted hypotheses so reviewers can inspect product judgment immediately.
 
+Observations supplied with those examples are marked **Built-in sample** on
+each evidence card and in decision citations. Private JSON exports carry
+`origin: "built-in-sample"` on those records. Markdown exports label each
+source in English. Importing a workspace JSON backup preserves the marker.
+A copied or edited sample keeps its origin. Manually recorded observations
+and older records with no marker are left unlabelled.
+
 ## Evidence Loop Design
 
 - Provider output stays focused on the generated GTM schema; evidence is post-generation user state rather than invented model evidence.
@@ -280,11 +287,33 @@ The cloud release gate migrates the database, verifies the expected schema contr
 ## Run Locally
 
 ```bash
-npm install
+npm ci
 npm run dev
 ```
 
 Open `http://localhost:3000`.
+
+### Run the mock trial offline
+
+The app uses the device's system fonts. With the locked dependencies installed,
+`npm run build` works offline. For the browser test, also install the matching
+Chromium with `npx playwright install chromium` before disconnecting.
+A first install normally needs internet access. With a complete npm cache for
+your platform, `npm ci --offline --no-audit --no-fund` can install the dependencies.
+
+Run the production trial from a clean clone with the dependencies and browser available.
+
+```bash
+export NEXT_TELEMETRY_DISABLED=1
+export LAUNCHLENS_PROVIDER_LIVE_ENABLED=false
+export DECISION_COPILOT_LIVE_ENABLED=false
+npm run build
+PLAYWRIGHT_PRODUCTION=1 npm run test:e2e -- -g "custom hypothesis" --retries=0
+```
+
+The test starts a local production server, generates a plan with the mock
+provider, records synthetic evidence and a decision, then reloads the page
+and checks that the same hypothesis still contains both.
 
 ## Live Demo
 

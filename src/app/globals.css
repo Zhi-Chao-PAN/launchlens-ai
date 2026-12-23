@@ -151,7 +151,7 @@
   --color-primary-hover: var(--primary-hover);
   --color-primary-text: var(--primary-text);
   --color-ring: var(--ring-color);
-  --font-sans: "Geist", "Geist Fallback", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: ui-sans-serif, system-ui, sans-serif;
   /* Soft entrance for list items and result panels. */
   --animate-fadeInUp: launchlens-fade-in-up 260ms ease-out both;
   @keyframes launchlens-fade-in-up { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
@@ -162,7 +162,7 @@
   /* Horizontal indeterminate shimmer for progress-style loaders. */
   @keyframes launchlens-shimmer { 0% { transform: translateX(-120%); } 100% { transform: translateX(320%); } }
 
-  --font-mono: "Geist Mono", "Geist Mono Fallback", ui-monospace, monospace;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
 
 * {

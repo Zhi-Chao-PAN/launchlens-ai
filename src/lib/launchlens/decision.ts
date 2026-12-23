@@ -3,6 +3,7 @@ import type {
   EvidenceSignal,
   EvidenceWeight,
   ExperimentStatus,
+  ValidationEvidence,
   ValidationExperiment,
 } from "./execution";
 import type { ProviderName } from "./types";
@@ -23,14 +24,10 @@ export type EvidenceStrength =
   | "strong";
 export type ClaimStance = "supports" | "challenges" | "context";
 
-export type DecisionSourceEvidence = {
-  id: string;
-  note: string;
-  source: string;
-  signal: EvidenceSignal;
-  weight: EvidenceWeight;
-  observedAt: string;
-};
+export type DecisionSourceEvidence = Pick<
+  ValidationEvidence,
+  "id" | "note" | "source" | "origin" | "signal" | "weight" | "observedAt"
+>;
 
 export type DecisionSource = {
   experimentId: string;
@@ -259,7 +256,10 @@ export function normalizeDecisionSource(value: unknown): DecisionSource | null {
       return null;
     }
 
-    return { id, note, source, signal, weight, observedAt };
+    return {
+      id, note, source, signal, weight, observedAt,
+      ...(item.origin === "built-in-sample" ? { origin: item.origin } : {}),
+    };
   });
 
   if (

@@ -1,4 +1,4 @@
-import { SIGNAL_LABELS, WEIGHT_LABELS } from "./evidence-labels";
+import { formatEvidenceSource, SIGNAL_LABELS, WEIGHT_LABELS } from "./evidence-labels";
 import { EXPERIMENT_STATUS_LABELS } from "./experiment-status-labels";
 import type { ConfidenceLevel, ValidationExperiment } from "./execution";
 import { pinnedFirst } from "./pinned-first";
@@ -62,7 +62,7 @@ export function validationExperimentToMarkdown(
     [...experiment.evidence].sort(pinnedFirst).forEach((item, index) => {
       lines.push(
         `### ${item.pinned ? "Pinned " : ""}${index + 1}. ${SIGNAL_LABELS[item.signal]} - ${
-          item.source
+          formatEvidenceSource(item)
         }`,
         "",
         `- **Weight**: ${WEIGHT_LABELS[item.weight]}`,
@@ -145,7 +145,7 @@ export function validationBoardToMarkdown(
 
     experiment.evidence.forEach((item, itemIndex) => {
       lines.push(
-        `### ${itemIndex + 1}. ${SIGNAL_LABELS[item.signal]} - ${item.source}`,
+        `### ${itemIndex + 1}. ${SIGNAL_LABELS[item.signal]} - ${formatEvidenceSource(item)}`,
         "",
         `- **Weight**: ${WEIGHT_LABELS[item.weight]}`,
         `- **Observed**: ${formatDate(item.observedAt)}`,

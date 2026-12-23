@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { exampleWorkspaces } from "./example-workspaces";
+import { createNewValidationExperiment } from "./new-validation-experiment";
 import {
   buildMockDecisionBrief,
   decisionSourceFromExperiment,
@@ -89,6 +90,84 @@ describe("workspace execution state", () => {
     );
     expect(reconciled.experiments[0].evidence).toHaveLength(0);
   });
+
+  it("restores the edited board in saved order with its evidence and decisions", () => {
+    const base = createExecutionState(workspace);
+    const custom = createNewValidationExperiment({
+      assumption: "A weekly seed inventory would help a community garden.",
+      index: base.experiments.length,
+      tags: ["inventory"],
+    });
+    custom.evidence.push({
+      id: "seed-count",
+      source: "Simulated walkthrough",
+      note: "The mock seed count was corrected before planting.",
+      signal: "supports",
+      weight: "strong",
+      observedAt: base.updatedAt,
+      pinned: true,
+    });
+    custom.linkedTaskId = base.experiments[0].linkedTaskId;
+    custom.decision = "Pilot one weekly inventory.";
+    custom.pinned = true;
+    custom.decisionBrief = buildMockDecisionBrief(decisionSourceFromExperiment(custom), base.updatedAt);
+
+    const edited = {
+      ...base,
+      experiments: [base.experiments[2], custom, base.experiments[0]],
+    };
+    const restored = normalizeExecutionState(edited, workspace);
+    expect(restored?.experiments).toMatchObject(edited.experiments);
+
+    const summary = summarizeExecutionState(edited);
+    const shared = {
+      ...summary,
+      experiments: summary.experiments.map((row, index) => ({
+        ...row,
+        evidence: edited.experiments[index].evidence,
+        decisionBrief: edited.experiments[index].decisionBrief,
+        unknownField: true,
+      })),
+    };
+    expect(normalizeSharedExecutionState(shared, workspace)).toEqual(summary);
+  });
+
+  it("keeps an explicitly emptied board and initializes only legacy empty records", () => {
+    const base = createExecutionState(workspace);
+    const cleared = { experiments: [], updatedAt: base.updatedAt };
+    const legacy = { experiments: [], updatedAt: "1970-01-01T00:00:00.000Z" };
+    expect(normalizeExecutionState(cleared, workspace)).toEqual(cleared);
+    expect(normalizeSharedExecutionState(cleared, workspace)).toEqual(cleared);
+    expect(normalizeExecutionState(undefined, workspace)).toEqual(base);
+    expect(normalizeExecutionState(legacy, workspace)).toEqual(base);
+    expect(normalizeSharedExecutionState(legacy, workspace)).toEqual(summarizeExecutionState(base));
+  });
+
+  it.each([
+    { view: "private", normalize: normalizeExecutionState },
+    { view: "shared", normalize: normalizeSharedExecutionState },
+  ])(
+    "bounds custom boards and rejects duplicate IDs in a $view snapshot",
+    ({ normalize }) => {
+      const base = createExecutionState(workspace);
+      const experiments = Array.from({ length: 24 }, (_, index) => ({
+        ...base.experiments[0],
+        id: `custom-${index}`,
+        assumption: index === 0 ? "a".repeat(2_000) : `Custom hypothesis ${index}`,
+        evidenceCount: 0,
+      }));
+      expect(normalize({ ...base, experiments }, workspace)?.experiments).toHaveLength(24);
+      const first = experiments[0];
+      for (const invalid of [
+        [...experiments, { ...first, id: "extra" }],
+        [first, { ...first, assumption: "Another hypothesis" }],
+        [{ ...first, assumption: "a".repeat(2_001) }],
+        [{ ...first, assumption: null }],
+      ]) {
+        expect(normalize({ ...base, experiments: invalid }, workspace)).toBeNull();
+      }
+    },
+  );
 
   it("rejects malformed or over-capacity evidence collections", () => {
     const execution = createExecutionState(workspace);

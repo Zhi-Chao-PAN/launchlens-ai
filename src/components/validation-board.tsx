@@ -26,6 +26,7 @@ import { memo, useCallback, useEffect, useDeferredValue, useMemo, useRef, useSta
 import { useLocale } from "@/lib/i18n/LocaleProvider";
 import { useSrAnnounce } from "@/hooks/use-sr-announce";
 import { parseInlineMarkdown } from "@/lib/launchlens/inline-markdown";
+import { readPreference, writePreference } from "@/lib/launchlens/browser-preferences";
 import { decisionSourceFromExperiment, normalizeDecisionBrief } from "@/lib/launchlens/decision";
 import { extractSourceUrl } from "@/lib/launchlens/source-url";
 import { statusClass } from "@/lib/launchlens/status-class";
@@ -73,6 +74,9 @@ import {
   DEFAULT_PROGRESS_WEIGHTS,
   DECISION_BIASED_WEIGHTS,
   EVIDENCE_BIASED_WEIGHTS,
+  MAX_ASSUMPTION_CHARS,
+  MAX_EVIDENCE_PER_EXPERIMENT,
+  MAX_EXPERIMENTS,
   evaluateExecutionProgress,
   taskIdentity,
   type EvidenceSignal,
@@ -161,6 +165,7 @@ const STATUS_ORDER = [
 ] as const satisfies readonly ExperimentStatus[];
 
 const SIGNAL_ORDER = ["supports", "challenges", "neutral"] as const satisfies readonly EvidenceSignal[];
+const EXPANDED_EXPERIMENT_KEY = "launchlens:expanded-experiment";
 const WEIGHT_ORDER = ["anecdotal", "moderate", "strong"] as const satisfies readonly EvidenceWeight[];
 
 type ValidationBoardProps = {
@@ -182,6 +187,20 @@ const emptyDraft: EvidenceDraft = {
   signal: "supports",
   weight: "moderate",
 };
+
+function evidenceHistoryEvent(
+  kind: "evidence_added" | "evidence_removed",
+  item: ValidationEvidence,
+): HypothesisChangeEvent {
+  return {
+    id: "evt-" + evidenceId(),
+    at: new Date().toISOString(),
+    kind,
+    source: item.source,
+    targetId: item.id,
+    label: item.note.slice(0, 60),
+  };
+}
 
 const InlineMarkdown = memo(function InlineMarkdown({ text }: { text: string }) {
   const segments = parseInlineMarkdown(text);
@@ -256,9 +275,19 @@ export function ValidationBoard({
 }: ValidationBoardProps) {
   const [activeExperimentId, setActiveExperimentId] = useState("");
   const [focusedExperimentId, setFocusedExperimentId] = useState<string | null>(null);
-  const [requestedExpandedExperimentId, setRequestedExpandedExperimentIdState] =
-    useState<string | null>(() => { try { const v = window.localStorage.getItem("launchlens:expanded-experiment"); return v ? v : null; } catch { return null; } });
-  const setRequestedExpandedExperimentId = useCallback((v: string | null | ((curr: string | null | undefined) => string | null)) => { setRequestedExpandedExperimentIdState((curr) => { const next = typeof v === "function" ? (v as (c: string | null | undefined) => string | null)(curr) : v; try { if (next === null) window.localStorage.removeItem("launchlens:expanded-experiment"); else if (next) window.localStorage.setItem("launchlens:expanded-experiment", next); } catch {} return next; }); }, []);
+  const [requestedExpandedExperimentId, setRequestedExpandedExperimentId] =
+    useState<string | null | undefined>(undefined);
+  useEffect(() => {
+    // Start collapsed on the server and during hydration, then restore the open card.
+    if (requestedExpandedExperimentId === undefined) {
+      const timer = window.setTimeout(() => {
+        const savedId = readPreference(EXPANDED_EXPERIMENT_KEY);
+        setRequestedExpandedExperimentId((current) => current === undefined ? savedId : current);
+      }, 0);
+      return () => window.clearTimeout(timer);
+    }
+    writePreference(EXPANDED_EXPERIMENT_KEY, requestedExpandedExperimentId);
+  }, [requestedExpandedExperimentId]);
   const [draft, setDraft] = useState<EvidenceDraft>(emptyDraft);
   const [draftTouched, setDraftTouched] = useState<{source: boolean; note: boolean}>({ source: false, note: false });
   const [draftSubmitError, setDraftSubmitError] = useState<string>("");
@@ -611,7 +640,7 @@ function EvidenceOverflowMenu({ onDuplicate, onEdit, onDelete, sourceLabel }: { 
   const archivedExperiments = filteredExperiments.filter((e) => e.archived);
 
   const expandedExperimentId =
-    requestedExpandedExperimentId === null
+    requestedExpandedExperimentId == null
       ? ""
       : requestedExpandedExperimentId &&
           execution.experiments.some(
@@ -619,18 +648,6 @@ function EvidenceOverflowMenu({ onDuplicate, onEdit, onDelete, sourceLabel }: { 
           )
         ? requestedExpandedExperimentId
         : (execution.experiments[0]?.id ?? "");
-
-  function pushHistoryEvent(experimentId: string, evt: Omit<HypothesisChangeEvent, "id" | "at">) {
-    pushHistory(execution, "edit");
-    onChange({
-      ...execution,
-      experiments: execution.experiments.map((e) => e.id === experimentId ? {
-        ...e,
-        history: [...(e.history || []), { id: "evt-" + Math.random().toString(36).slice(2, 9), at: new Date().toISOString(), kind: evt.kind, from: evt.from, to: evt.to, source: evt.source, targetId: evt.targetId, label: evt.label }],
-      } : e),
-      updatedAt: new Date().toISOString(),
-    });
-  }
 
   function updateExperiment(
     experimentId: string,
@@ -645,6 +662,39 @@ function EvidenceOverflowMenu({ onDuplicate, onEdit, onDelete, sourceLabel }: { 
       ),
       updatedAt: new Date().toISOString(),
     });
+  }
+
+  function saveExperimentEvidence(
+    experiment: ValidationExperiment,
+    evidence: ValidationEvidence[],
+    events: HypothesisChangeEvent[],
+    status = experiment.status,
+  ) {
+    const confidence = experiment.confidenceManual
+      ? experiment.confidence
+      : computeExperimentConfidence(evidence);
+    updateExperiment(experiment.id, (current) => ({
+      ...current,
+      evidence,
+      confidence,
+      status,
+      history: [...(current.history ?? []), ...events],
+    }));
+    notifyConfidenceChange(experiment.id, experiment.confidence, confidence);
+  }
+
+  function appendEvidence(experiment: ValidationExperiment, items: ValidationEvidence[]) {
+    if (experiment.evidence.length + items.length > MAX_EVIDENCE_PER_EXPERIMENT) {
+      setDraftSubmitError(t("vBoard.err.maxPerHypothesis"));
+      return false;
+    }
+    saveExperimentEvidence(
+      experiment,
+      [...experiment.evidence, ...items],
+      items.map((item) => evidenceHistoryEvent("evidence_added", item)),
+      experiment.status === "untested" ? "testing" : experiment.status,
+    );
+    return true;
   }
 
   function removeExperimentTag(experimentId: string, tag: string) {
@@ -666,23 +716,23 @@ function EvidenceOverflowMenu({ onDuplicate, onEdit, onDelete, sourceLabel }: { 
     setNewExperimentTagDraft("");
   }
 
-  function isInvalidNewExperimentDraft() {
-    const assumption = newExperimentDraft.trim();
-    return (
-      assumption.length < 5 ||
-      isDuplicateAssumption(assumption, execution.experiments)
-    );
+  const assumption = newExperimentDraft.trim();
+  const boardLimitMessage = execution.experiments.length >= MAX_EXPERIMENTS
+    ? t("vBoard.hypothesisLimit", { max: MAX_EXPERIMENTS })
+    : "";
+  let draftError = boardLimitMessage;
+  if (!draftError && assumption) {
+    if (assumption.length < 5) {
+      draftError = t("vBoard.newHypothesisTooShort");
+    } else if (assumption.length > MAX_ASSUMPTION_CHARS) {
+      draftError = t("vBoard.newHypothesisTooLong", { max: MAX_ASSUMPTION_CHARS });
+    } else if (isDuplicateAssumption(assumption, execution.experiments)) {
+      draftError = t("vBoard.newHypothesisDup");
+    }
   }
 
   function submitNewExperiment() {
-    const assumption = newExperimentDraft.trim();
-
-    if (
-      assumption.length < 5 ||
-      isDuplicateAssumption(assumption, execution.experiments)
-    ) {
-      return;
-    }
+    if (!assumption || draftError) return;
 
     const newExperiment = createNewValidationExperiment({
       assumption,
@@ -1122,22 +1172,16 @@ function EvidenceOverflowMenu({ onDuplicate, onEdit, onDelete, sourceLabel }: { 
     const exp = execution.experiments.find((e) => e.id === expId);
     const ids = new Set(selectedEvidenceIds[expId] || []);
     if (!exp || ids.size === 0) return;
-    pushHistory(execution, "bulk evidence delete");
     const removed = exp.evidence.filter((e) => ids.has(e.id));
-    onChange({
-      ...execution,
-      experiments: execution.experiments.map((e) => {
-        if (e.id !== expId) return e;
-        const newEvidence = e.evidence.filter((x) => !ids.has(x.id));
-        const isManual = e.confidenceManual;
-        return { ...e, evidence: newEvidence, confidence: isManual ? e.confidence : computeExperimentConfidence(newEvidence) };
-      }),
-      updatedAt: new Date().toISOString(),
-    });
-    removed.forEach((ev) => pushHistoryEvent(expId, { kind: "evidence_removed", source: ev.source, targetId: ev.id, label: ev.note.slice(0, 60) }));
+    if (!removed.length) return;
+    saveExperimentEvidence(
+      exp,
+      exp.evidence.filter((e) => !ids.has(e.id)),
+      removed.map((item) => evidenceHistoryEvent("evidence_removed", item)),
+    );
     setSelectedEvidenceIds((prev) => ({ ...prev, [expId]: new Set() }));
     setEvidenceSelectMode((prev) => ({ ...prev, [expId]: false }));
-    showToast(t("vBoard.evidenceItems", { count: ids.size }) + " " + t("vBoard.toast.evidenceDeleted"), "success", 5000, { label: t("vBoard.toast.undoLabel"), onClick: () => undo() });
+    showToast(t("vBoard.evidenceItems", { count: removed.length }) + " " + t("vBoard.toast.evidenceDeleted"), "success", 5000, { label: t("vBoard.toast.undoLabel"), onClick: () => undo() });
   }
   
   function bulkSetEvidenceWeight(expId: string, weight: "strong" | "moderate" | "anecdotal") {
@@ -1178,11 +1222,21 @@ function EvidenceOverflowMenu({ onDuplicate, onEdit, onDelete, sourceLabel }: { 
     const exp = execution.experiments.find((e) => e.id === experimentId);
     if (!exp) return;
     const next = !exp.pinned;
-    pushHistoryEvent(experimentId, { kind: "pinned", from: exp.pinned ? "pinned" : "unpinned", to: next ? "pinned" : "unpinned", label: next ? "Pinned to top" : "Unpinned" });
+    const event: HypothesisChangeEvent = {
+      id: "evt-" + evidenceId(),
+      at: new Date().toISOString(),
+      kind: "pinned",
+      from: exp.pinned ? "pinned" : "unpinned",
+      to: next ? "pinned" : "unpinned",
+      label: next ? "Pinned to top" : "Unpinned",
+    };
+    pushHistory(execution, "pin hypothesis");
     onChange({
       ...execution,
       experiments: execution.experiments.map((e) =>
-        e.id === experimentId ? { ...e, pinned: next } : e,
+        e.id === experimentId
+          ? { ...e, pinned: next, history: [...(e.history ?? []), event] }
+          : e,
       ),
       updatedAt: new Date().toISOString(),
     });
@@ -1200,7 +1254,7 @@ function EvidenceOverflowMenu({ onDuplicate, onEdit, onDelete, sourceLabel }: { 
     if (!exp) return;
     const src = exp.evidence.find((e) => e.id === evId);
     if (!src) return;
-    if (exp.evidence.length >= 8) { setDraftSubmitError(t("vBoard.err.maxPerHypothesis")); return; }
+    if (exp.evidence.length >= MAX_EVIDENCE_PER_EXPERIMENT) { setDraftSubmitError(t("vBoard.err.maxPerHypothesis")); return; }
     const clone: ValidationEvidence = { ...src, id: evidenceId(), source: src.source + " (copy)", observedAt: new Date().toISOString() };
     pushHistory(execution, "duplicate evidence");
     onChange({
@@ -1244,7 +1298,7 @@ function deleteEvidence(experimentId: string, evidenceId: string) {
         confidence: isManual
           ? exp.confidence
           : computeExperimentConfidence(newEvidence),
-        history: [...(exp.history || []), { id: "evt-" + Math.random().toString(36).slice(2, 9), at: new Date().toISOString(), kind: "evidence_removed", source: evidence.source, targetId: evidence.id, label: evidence.note.slice(0, 60) }],
+        history: [...(exp.history ?? []), evidenceHistoryEvent("evidence_removed", evidence)],
       };
     });
 
@@ -1298,7 +1352,12 @@ function deleteEvidence(experimentId: string, evidenceId: string) {
 
   function undoDeleteExperiment() {
     if (!recentlyDeletedExperiment) return;
+    if (boardLimitMessage) {
+      showToast(boardLimitMessage, "info");
+      return;
+    }
     const { experiment, index } = recentlyDeletedExperiment;
+    if (execution.experiments.some((item) => item.id === experiment.id)) return;
     const next = [...execution.experiments];
     next.splice(index, 0, experiment);
     pushHistory(execution, "restore hypothesis");
@@ -1663,6 +1722,9 @@ function deleteEvidence(experimentId: string, evidenceId: string) {
   ) {
     event.preventDefault();
 
+    const experiment = execution.experiments.find((item) => item.id === experimentId);
+    if (!experiment) return;
+
     // Batch paste mode
     if (isBatchMode) {
       const lines = batchText.split("\n").filter((l) => l.trim().length > 0);
@@ -1670,7 +1732,7 @@ function deleteEvidence(experimentId: string, evidenceId: string) {
         setDraftSubmitError(t("vBoard.err.pasteOneLine"));
         return;
       }
-      if (lines.length > 8) {
+      if (lines.length > MAX_EVIDENCE_PER_EXPERIMENT) {
         setDraftSubmitError(t("vBoard.err.maxEvidence"));
         return;
       }
@@ -1754,38 +1816,16 @@ function deleteEvidence(experimentId: string, evidenceId: string) {
         return;
       }
 
-      const experimentBefore = execution.experiments.find((e) => e.id === experimentId);
-      const wasManual = experimentBefore?.confidenceManual ?? false;
-      const oldConfidence = experimentBefore?.confidence ?? "low";
-
-      updateExperiment(experimentId, (experiment) => {
-        const newEvidence = [...experiment.evidence, ...items].slice(0, 8);
-        const isManual = experiment.confidenceManual;
-        return {
-          ...experiment,
-          status: experiment.status === "untested" ? "testing" : experiment.status,
-          evidence: newEvidence,
-          confidence: isManual
-            ? experiment.confidence
-            : computeExperimentConfidence(newEvidence),
-        };
-      });
+      if (items.some((item) => item.source.length > SOURCE_MAX || item.note.length > NOTE_MAX)) {
+        setDraftSubmitError(t("vBoard.err.lengthLimits"));
+        return;
+      }
+      if (!appendEvidence(experiment, items)) return;
 
       setBatchText("");
       setIsBatchMode(false);
       setDraftSubmitError("");
-
-      if (!wasManual && experimentBefore) {
-        const updatedExperiment = execution.experiments.find((e) => e.id === experimentId);
-        const currentItems = updatedExperiment?.evidence ?? [];
-        const combined = [...currentItems, ...items];
-        const newConfidence = computeExperimentConfidence(combined);
-        if (newConfidence !== oldConfidence) {
-          notifyConfidenceChange(experimentId, oldConfidence, newConfidence);
-        }
-      }
-
-      items.forEach((it) => pushHistoryEvent(experimentId, { kind: "evidence_added", source: it.source, targetId: it.id, label: it.note.slice(0, 60) }));
+      setActiveExperimentId("");
       srAnnounce(t("vBoard.sr.addedItems", { count: items.length }));
       showToast(t("vBoard.toast.addedItems", { count: items.length }), "success", 3000);
       return;
@@ -1800,89 +1840,34 @@ function deleteEvidence(experimentId: string, evidenceId: string) {
       srAnnounce(t("vBoard.sr.evidenceNotRecorded"));
       return;
     }
-    if (source.length > 80 || note.length > 500) {
+    if (source.length > SOURCE_MAX || note.length > NOTE_MAX) {
       setDraftSubmitError(t("vBoard.err.lengthLimits"));
       return;
     }
     setDraftSubmitError("");
 
-    const newEvidenceId = evidenceId();
-    const experimentBefore = execution.experiments.find((e) => e.id === experimentId);
-    const oldConfidence = experimentBefore?.confidence ?? "low";
-    const wasManual = experimentBefore?.confidenceManual ?? false;
-
     if (editingEvidenceId) {
-      // Update existing evidence
-      updateExperiment(experimentId, (experiment) => {
-        const newEvidence = experiment.evidence.map((item) =>
-          item.id === editingEvidenceId
-            ? { ...item, note, source, signal: draft.signal, weight: draft.weight }
-            : item,
-        );
-        const isManual = experiment.confidenceManual;
-        return {
-          ...experiment,
-          evidence: newEvidence,
-          confidence: isManual
-            ? experiment.confidence
-            : computeExperimentConfidence(newEvidence),
-        };
-      });
+      const evidence = experiment.evidence.map((item) =>
+        item.id === editingEvidenceId
+          ? { ...item, note, source, signal: draft.signal, weight: draft.weight }
+          : item,
+      );
+      saveExperimentEvidence(experiment, evidence, []);
       srAnnounce(t("vBoard.sr.evidenceUpdated", { source }));
       setEditingEvidenceId(null);
     } else {
-      // Add new evidence
-      updateExperiment(experimentId, (experiment) => {
-        const newEvidence = [
-          ...experiment.evidence,
-          {
-            id: newEvidenceId,
-            note,
-            source,
-            signal: draft.signal,
-            weight: draft.weight,
-            observedAt: new Date().toISOString(),
-          },
-        ];
-        const isManual = experiment.confidenceManual;
-        return {
-          ...experiment,
-          status: experiment.status === "untested" ? "testing" : experiment.status,
-          evidence: newEvidence,
-          confidence: isManual
-            ? experiment.confidence
-            : computeExperimentConfidence(newEvidence),
-        };
-      });
-      const updatedExperiment = execution.experiments.find((e) => e.id === experimentId);
-      const count = updatedExperiment ? updatedExperiment.evidence.length + 1 : 1;
-      pushHistoryEvent(experimentId, { kind: "evidence_added", source, targetId: newEvidenceId, label: note.slice(0, 60) });
+      const item: ValidationEvidence = {
+        id: evidenceId(),
+        note,
+        source,
+        signal: draft.signal,
+        weight: draft.weight,
+        observedAt: new Date().toISOString(),
+      };
+      if (!appendEvidence(experiment, [item])) return;
       srAnnounce(
-        t("vBoard.sr.evidenceRecorded", { source, count }),
+        t("vBoard.sr.evidenceRecorded", { source, count: experiment.evidence.length + 1 }),
       );
-    }
-
-    // Notify of confidence change if auto-computed
-    if (!wasManual && experimentBefore) {
-      // Compute what the new confidence will be
-      let newConfidence = oldConfidence;
-      if (editingEvidenceId) {
-        const updated = experimentBefore.evidence.map((item) =>
-          item.id === editingEvidenceId
-            ? { ...item, note, source, signal: draft.signal, weight: draft.weight }
-            : item,
-        );
-        newConfidence = computeExperimentConfidence(updated);
-      } else {
-        const withNew = [
-          ...experimentBefore.evidence,
-          { id: "", note, source, signal: draft.signal, weight: draft.weight, observedAt: "" },
-        ];
-        newConfidence = computeExperimentConfidence(withNew);
-      }
-      if (oldConfidence !== newConfidence) {
-        notifyConfidenceChange(experimentId, oldConfidence, newConfidence);
-      }
     }
 
     setDraft(emptyDraft);
@@ -2091,17 +2076,12 @@ function deleteEvidence(experimentId: string, evidenceId: string) {
             <span className="mb-1.5 block text-xs font-semibold uppercase text-muted">
               {t("vBoard.newHypothesisLabel")}
             </span>
-            {(() => {
-                const trimmed = newExperimentDraft.trim();
-                const dup =
-                  trimmed.length >= 5 &&
-                  isDuplicateAssumption(trimmed, execution.experiments);
-                const tooShort = trimmed.length > 0 && trimmed.length < 5;
-                return (<>
-                  <p id="new-hypothesis-hint" className="sr-only">{t("vBoard.newHypothesisHint")}</p>
-                  {(tooShort || dup) && <p id="new-hypothesis-error" role="alert" className="mt-1 text-[11px] text-signal-challenges">{dup ? t("vBoard.newHypothesisDup") : t("vBoard.newHypothesisTooShort")}</p>}
-                </>);
-              })()}
+            <p id="new-hypothesis-hint" className="sr-only">{t("vBoard.newHypothesisHint")}</p>
+            {draftError && (
+              <p id="new-hypothesis-error" role="alert" className="mt-1 text-[11px] text-signal-challenges">
+                {draftError}
+              </p>
+            )}
             <input
               type="text"
               value={newExperimentDraft}
@@ -2110,11 +2090,11 @@ function deleteEvidence(experimentId: string, evidenceId: string) {
               autoFocus
               ref={newExperimentInputRef}
               data-new-experiment-input
-              aria-describedby="new-hypothesis-hint new-hypothesis-error"
-              aria-invalid={newExperimentDraft.trim().length > 0 && newExperimentDraft.trim().length < 5}
-              className={"h-10 w-full rounded-md border bg-card px-3 text-sm text-foreground outline-none focus:ring-2 focus:ring-[var(--ring-color)] " + (newExperimentDraft.trim().length > 0 && newExperimentDraft.trim().length < 5 ? "border-signal-challenges focus:border-signal-challenges" : "border-input focus:border-accent")}
+              aria-describedby={draftError ? "new-hypothesis-hint new-hypothesis-error" : "new-hypothesis-hint"}
+              aria-invalid={Boolean(draftError)}
+              className={"h-10 w-full rounded-md border bg-card px-3 text-sm text-foreground outline-none focus:ring-2 focus:ring-[var(--ring-color)] " + (draftError ? "border-signal-challenges focus:border-signal-challenges" : "border-input focus:border-accent")}
               onKeyDown={(e) => {
-                if (e.key === "Enter" && !isInvalidNewExperimentDraft()) {
+                if (e.key === "Enter" && !e.nativeEvent.isComposing) {
                   e.preventDefault();
                   submitNewExperiment();
                 }
@@ -2165,7 +2145,7 @@ function deleteEvidence(experimentId: string, evidenceId: string) {
             <button
               type="button"
               onClick={submitNewExperiment}
-              disabled={isInvalidNewExperimentDraft()}
+              disabled={!assumption || Boolean(draftError)}
               className="rounded-md bg-accent px-3 py-1.5 text-xs font-semibold text-primary-text transition hover:bg-accent/90 disabled:cursor-not-allowed disabled:opacity-50"
             >
               {t("vBoard.addHypothesis")}
@@ -2185,7 +2165,7 @@ function deleteEvidence(experimentId: string, evidenceId: string) {
         {[...activeExperiments].map((experiment, index) => {
           const formOpen = activeExperimentId === experiment.id;
           const expanded = expandedExperimentId === experiment.id;
-          const evidenceLimitReached = experiment.evidence.length >= 8;
+          const evidenceLimitReached = experiment.evidence.length >= MAX_EVIDENCE_PER_EXPERIMENT;
 
           return (
             <article
@@ -2758,6 +2738,11 @@ function deleteEvidence(experimentId: string, evidenceId: string) {
                             if (u) return <a href={u} target="_blank" rel="noopener noreferrer" title={item.source} aria-label={t("vBoard.openSourceAria", { source: item.source })} className="font-semibold text-foreground underline decoration-dotted underline-offset-2 hover:text-accent" onClick={(e) => e.stopPropagation()}>{item.source}</a>;
                             return <span className="font-semibold text-foreground">{item.source}</span>;
                           })()}
+                          {item.origin === "built-in-sample" && (
+                            <span className="rounded border border-input px-1.5 py-0.5 font-medium text-muted">
+                              {t("evidence.builtInSample")}
+                            </span>
+                          )}
                           <button
                             type="button"
                             onClick={(e) => { if (experiment.archived) { e.stopPropagation(); return; } cycleEvidenceSignal(experiment.id, item.id); }}

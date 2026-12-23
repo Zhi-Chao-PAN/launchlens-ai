@@ -22,10 +22,12 @@ import {
 } from "@/lib/launchlens/decision";
 import type {
   ExperimentStatus,
+  ValidationEvidence,
   ValidationExperiment,
   WorkspaceExecutionState,
 } from "@/lib/launchlens/execution";
 import { friendlyApiMessage } from "@/lib/launchlens/api-errors";
+import { formatEvidenceSource } from "@/lib/launchlens/evidence-labels";
 import { toneClass } from "@/lib/launchlens/tone-class";
 import { decisionLabel } from "@/lib/launchlens/decision-label";
 import { claimStatusLabel } from "@/lib/launchlens/claim-status-label";
@@ -103,6 +105,7 @@ function ClaimList({
 }) {
   const { t } = useLocale();
   const [expandedClaim, setExpandedClaim] = useState<number | null>(null);
+  const sourceLabel = (item: ValidationEvidence) => formatEvidenceSource(item, t("evidence.builtInSample"));
 
   const stanceClass = (stance: string) => toneClass(stance);
 
@@ -118,8 +121,8 @@ function ClaimList({
         {claims.map((claim, index) => {
           const citedEvidence = claim.evidenceIds
             .map((id) => experiment.evidence.find((item) => item.id === id))
-            .filter(Boolean);
-          const sources = citedEvidence.map((item) => item!.source);
+            .filter((item) => item !== undefined);
+          const sources = citedEvidence.map(sourceLabel);
           const expanded = expandedClaim === index;
           const citation = claim.evidenceIds.length === 1
             ? t("copilot.citationOne", { count: claim.evidenceIds.length })
@@ -176,27 +179,27 @@ function ClaimList({
                     ) : (
                       citedEvidence.map((item) => (
                         <div
-                          key={item!.id}
+                          key={item.id}
                           className="rounded-md bg-card px-3 py-2"
                         >
                           <div className="flex items-center justify-between gap-2">
                             <span className="text-xs font-semibold text-foreground">
-                              {item!.source}
+                              {sourceLabel(item)}
                             </span>
                             <span
                               className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${
-                                item!.signal === "supports"
+                                item.signal === "supports"
                                   ? "bg-signal-supports text-signal-supports"
-                                  : item!.signal === "challenges"
+                                  : item.signal === "challenges"
                                     ? "bg-signal-challenges text-signal-challenges"
                                     : "bg-signal-neutral text-signal-neutral"
                               }`}
                             >
-                              {item!.signal}
+                              {item.signal}
                             </span>
                           </div>
                           <p className="mt-1 text-xs leading-5 text-foreground/70">
-                            {item!.note}
+                            {item.note}
                           </p>
                         </div>
                       ))

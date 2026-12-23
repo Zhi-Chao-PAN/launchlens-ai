@@ -1,4 +1,4 @@
-import type { EvidenceSignal, EvidenceWeight } from "./execution";
+import type { EvidenceSignal, EvidenceWeight, ValidationEvidence } from "./execution";
 
 /**
  * Display labels for the two evidence dimensions.
@@ -20,3 +20,12 @@ export const WEIGHT_LABELS: Record<EvidenceWeight, string> = {
   moderate: "Moderate",
   strong: "Strong",
 };
+
+export function formatEvidenceSource(
+  evidence: Pick<ValidationEvidence, "source" | "origin">,
+  sampleLabel = "Built-in sample",
+) {
+  return evidence.origin === "built-in-sample"
+    ? `${evidence.source} [${sampleLabel}]`
+    : evidence.source;
+}
