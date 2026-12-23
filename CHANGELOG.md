@@ -7,6 +7,14 @@ tags are cut for milestone demos.
 ## [Unreleased]
 
 ### Added
+- Evidence review now opens on the founder and analyst views. Record a new
+  hypothesis with its first observation, compare conflicting signals, link a
+  task and download a private decision record in Markdown. The English and
+  Chinese interfaces warn about repeated sources and changed evidence.
+- Built-in observations are read-only in this view. Private review metadata
+  survives JSON restore and stays out of public summaries.
+- Changing signal weight invalidates an AI brief. Markdown skips outdated
+  recommendations and identifies decisions awaiting review.
 - Research Studio URL handoff support: `#brief=<base64url-json>` now auto-fills
   the brief builder, preserves Research Studio provenance through generation,
   and stores optional `sourceBrief` metadata in schema v2 workspaces with a

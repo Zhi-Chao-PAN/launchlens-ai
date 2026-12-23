@@ -936,6 +936,47 @@ export type DictionaryKey =
   | "vBoard.weightCycleShort"
   | "vBoard.evidenceListAria"
   | "evidence.builtInSample"
+  | "review.record"
+  | "review.includesSamples"
+  | "review.unsaved"
+  | "review.title"
+  | "review.choose"
+  | "review.start"
+  | "review.question"
+  | "review.example"
+  | "review.hint"
+  | "review.observed"
+  | "review.note"
+  | "review.source"
+  | "review.save"
+  | "review.ask"
+  | "review.more"
+  | "review.count"
+  | "review.outcome"
+  | "review.mixed"
+  | "review.positive"
+  | "review.negative"
+  | "review.neutral"
+  | "review.repeat"
+  | "review.sample"
+  | "review.sampleNote"
+  | "review.decision"
+  | "review.saved"
+  | "review.revisit"
+  | "review.stale"
+  | "review.download"
+  | "review.privacy"
+  | "review.discard"
+  | "review.unavailable"
+  | "review.duplicate"
+  | "review.incomplete"
+  | "review.full"
+  | "review.limit"
+  | "review.changed"
+  | "review.overflow"
+  | "review.failed"
+  | "review.temporary"
+  | "review.invalidBackup"
   | "vBoard.noEvidence"
   | "vBoard.evidenceSourceAria"
   | "vBoard.evidenceLabel"
@@ -1755,6 +1796,47 @@ const en: Dict = {
   "vBoard.weightCycleShort": "Wgt",
   "vBoard.evidenceListAria": "Evidence items",
   "evidence.builtInSample": "Built-in sample",
+  "review.record": "Record an observation",
+  "review.includesSamples": "includes samples",
+  "review.unsaved": "Not saved",
+  "review.title": "Evidence review",
+  "review.choose": "Choose a hypothesis",
+  "review.start": "Test a new hypothesis",
+  "review.question": "What do you expect people to do?",
+  "review.example": "For example, a team lead will schedule a second trial within a week.",
+  "review.hint": "Use a source label you can recognize later. Leave out names and contact details.",
+  "review.observed": "What did you observe?",
+  "review.note": "Describe the action, quote or metric. Keep your interpretation separate.",
+  "review.source": "For example, walkthrough B",
+  "review.save": "Save and review evidence",
+  "review.ask": "How does this affect the hypothesis?",
+  "review.more": "Add another observation",
+  "review.count": "{count} recorded",
+  "review.outcome": "Your assessment",
+  "review.mixed": "The signals disagree. Compare the conditions behind the opposing observations before you decide.",
+  "review.positive": "So far the evidence leans in favor. What would disprove this hypothesis?",
+  "review.negative": "So far the evidence leans against this. What would change your mind?",
+  "review.neutral": "No observation points either way yet. Name a behavior that would distinguish the outcomes.",
+  "review.repeat": "Some source labels repeat. Check whether they represent independent observations.",
+  "review.sample": "This hypothesis contains built-in examples. Review them here or start a separate test with your own observations.",
+  "review.sampleNote": "Example observations are excluded from this review. Use the board below to manage mixed records.",
+  "review.decision": "Save decision",
+  "review.saved": "Decision recorded",
+  "review.revisit": "Review again",
+  "review.stale": "The evidence or decision has changed since the last review. Check it again before acting.",
+  "review.download": "Download private notes",
+  "review.privacy": "No AI request. Sharing includes your hypothesis, decision and next step. It excludes sources and observations.",
+  "review.discard": "Discard the unsaved edits in this form?",
+  "review.unavailable": "Choose an active hypothesis without sample evidence.",
+  "review.duplicate": "This hypothesis already exists. Select it or revise the wording.",
+  "review.incomplete": "Complete all required fields. Use at least five characters for a new hypothesis.",
+  "review.full": "This board is full. Remove a hypothesis before adding another.",
+  "review.limit": "This hypothesis has eight observations. Review them or edit them on the board.",
+  "review.changed": "This record changed elsewhere. Reopen it to review the latest version.",
+  "review.overflow": "The board cannot be restored with this update. Export your backup and shorten the record.",
+  "review.failed": "Could not download the notes. Try exporting your workspace instead.",
+  "review.temporary": "Browser storage is unavailable. Download your data before leaving this page.",
+  "review.invalidBackup": "This backup contains invalid workspace or validation data.",
   "vBoard.noEvidence": "No evidence recorded yet. Add an interview signal, metric, or market observation.",
   "vBoard.evidenceSourceAria": "Evidence source",
   "vBoard.evidenceLabel": "Evidence",
@@ -2794,6 +2876,47 @@ const zhCN: Dict = {
   "vBoard.weightCycleShort": "权重",
   "vBoard.evidenceListAria": "证据列表",
   "evidence.builtInSample": "内置样例",
+  "review.record": "记录第一条观察",
+  "review.includesSamples": "含内置样例",
+  "review.unsaved": "尚未保存",
+  "review.title": "证据复核",
+  "review.choose": "选择要验证的假设",
+  "review.start": "验证新假设",
+  "review.question": "你预计用户会做什么？",
+  "review.example": "例如，团队负责人会在一周内预约第二次试用。",
+  "review.hint": "用容易辨认的代号标记来源，避免填写姓名和联系方式。",
+  "review.observed": "你实际观察到了什么？",
+  "review.note": "记录行为、原话或指标，把判断留到下一步。",
+  "review.source": "例如，试用记录 B",
+  "review.save": "保存并复核证据",
+  "review.ask": "这条观察对假设有何影响？",
+  "review.more": "补充观察",
+  "review.count": "已记录 {count} 条观察",
+  "review.outcome": "你的判断",
+  "review.mixed": "证据有分歧。比较支持与反对记录的场景差异，再决定下一步。",
+  "review.positive": "目前证据偏向支持。什么现象能推翻假设？",
+  "review.negative": "目前证据偏向反对。什么现象会改变你的判断？",
+  "review.neutral": "还没有观察能支持或反驳假设。先明确哪种行为能区分两种结果。",
+  "review.repeat": "有重复来源，请确认这些观察是否相互独立。",
+  "review.sample": "这条假设含内置样例。你可以在这里查看，也可以新建假设，单独记录自己的观察。",
+  "review.sampleNote": "本次复核不计入内置样例。可在下方验证板管理混合记录。",
+  "review.decision": "保存决定",
+  "review.saved": "已记录决定",
+  "review.revisit": "重新复核",
+  "review.stale": "证据或决定在上次复核后有变动，请重新核对再行动。",
+  "review.download": "下载私人记录",
+  "review.privacy": "这里不会调用 AI。分享工作区时，假设、决定和下一步会公开，来源和观察记录保持私密。",
+  "review.discard": "要放弃此表单中尚未保存的改动吗？",
+  "review.unavailable": "请选择不含样例的进行中假设。",
+  "review.duplicate": "这条假设已存在，请选择已有假设或修改表述。",
+  "review.incomplete": "请填写必填项。新假设至少需要 5 个字符。",
+  "review.full": "验证板已满，请先移除一条假设。",
+  "review.limit": "这条假设已有 8 条观察，请先复核或在验证板编辑。",
+  "review.changed": "这条记录已在别处修改，请重新打开并核对最新版本。",
+  "review.overflow": "这次修改会导致验证板无法恢复，请先导出备份并精简记录。",
+  "review.failed": "未能下载记录，请尝试导出工作区。",
+  "review.temporary": "浏览器存储不可用，离开前请下载记录。",
+  "review.invalidBackup": "备份中的工作区或验证数据无效。",
   "vBoard.noEvidence": "尚未记录证据。添加访谈信号、指标或市场观察。",
   "vBoard.evidenceSourceAria": "证据来源",
   "vBoard.evidenceLabel": "证据",

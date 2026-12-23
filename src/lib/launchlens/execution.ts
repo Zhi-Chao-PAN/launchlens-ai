@@ -60,6 +60,7 @@ export type ValidationExperiment = {
   history?: HypothesisChangeEvent[];
   tags: string[];
   pinned?: boolean;
+  review?: { at: string; basis: string };
   decisionBrief?: DecisionBrief;
   decisionBriefHistory?: DecisionBrief[];
 };
@@ -109,7 +110,7 @@ export const DECISION_BIASED_WEIGHTS: ExecutionProgressWeights = {
 
 export type SharedValidationExperiment = Omit<
   ValidationExperiment,
-  "evidence" | "decisionBrief" | "decisionBriefHistory"
+  "evidence" | "decisionBrief" | "decisionBriefHistory" | "review"
 > & {
   evidenceCount: number;
 };
@@ -139,8 +140,11 @@ const LEGACY_EMPTY_BOARD_AT = "1970-01-01T00:00:00.000Z";
 export const MAX_EVIDENCE_PER_EXPERIMENT = 8;
 const MAX_EXECUTION_STATE_CHARS = 80_000;
 const MAX_ID_CHARS = 80;
+// Keep entry forms consistent while accepting longer legacy fields on restore.
+export const EVIDENCE_SOURCE_MAX = 80;
+export const EVIDENCE_NOTE_MAX = 500;
 const MAX_SHORT_TEXT_CHARS = 160;
-const MAX_TEXT_CHARS = 800;
+export const MAX_TEXT_CHARS = 800;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
@@ -190,6 +194,17 @@ function stableHash(value: string) {
   }
 
   return (hash >>> 0).toString(36);
+}
+
+/** A local freshness check. Ignore display order, pinning and tags. */
+export function reviewBasis(experiment: ValidationExperiment) {
+  const evidence = [...experiment.evidence].sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0).map((item) => [
+    item.id, item.source, item.note, item.signal, item.weight, item.observedAt, item.origin,
+  ]);
+  return stableHash(JSON.stringify([
+    experiment.assumption, evidence, experiment.status, experiment.decision,
+    experiment.nextAction, experiment.linkedTaskId,
+  ]));
 }
 
 export function assumptionIdentity(assumption: string, occurrence: number) {
@@ -269,7 +284,7 @@ function normalizeExperiment(
   const evidence = value.evidence.map(normalizeEvidence);
 
   const archived = value.archived === true;
-  const rawHistory = Array.isArray(value.history) ? (value.history as unknown[]).slice(0, 50) : [];
+  const rawHistory = Array.isArray(value.history) ? (value.history as unknown[]).slice(-50) : [];
   const normalizedHistory = rawHistory.filter((h): h is HypothesisChangeEvent => {
     if (!isRecord(h)) return false;
     if (typeof h.id !== "string" || !h.id) return false;
@@ -328,8 +343,11 @@ function normalizeExperiment(
     if (decisionBriefHistory.length >= 5) break;
   }
 
+  const at = isRecord(value.review) && normalizedDate(value.review.at);
+  const basis = isRecord(value.review) && boundedString(value.review.basis, 7);
   return {
     ...experiment,
+    ...(at && basis && /^[a-z0-9]+$/.test(basis) ? { review: { at, basis } } : {}),
     ...(decisionBrief ? { decisionBrief } : {}),
     ...(decisionBriefHistory.length ? { decisionBriefHistory } : {}),
   };

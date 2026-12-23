@@ -1,6 +1,6 @@
 import { formatEvidenceSource, SIGNAL_LABELS, WEIGHT_LABELS } from "./evidence-labels";
 import { EXPERIMENT_STATUS_LABELS } from "./experiment-status-labels";
-import type { ConfidenceLevel, ValidationExperiment } from "./execution";
+import { reviewBasis, type ConfidenceLevel, type ValidationExperiment } from "./execution";
 import { pinnedFirst } from "./pinned-first";
 import { buildSafeFilename } from "./safe-filename";
 import { yamlQuote } from "./yaml-quote";
@@ -13,6 +13,7 @@ const CONFIDENCE_LABELS: Record<ConfidenceLevel, string> = {
 
 type ValidationExportOptions = {
   now?: Date;
+  taskTitle?: string;
   formatDate?: (isoDate: string) => string;
 };
 
@@ -23,6 +24,22 @@ const timestampFor = (now: Date | undefined) => (now ?? new Date()).toISOString(
 
 const yamlList = (items: string[]) =>
   items.length ? `[${items.map((item) => yamlQuote(item)).join(", ")}]` : "[]";
+
+export function reviewNote(card: ValidationExperiment) {
+  if (!card.review) return "";
+  return card.review.basis === reviewBasis(card)
+    ? "Reviewed " + card.review.at
+    : "Review needed. The record has changed since " + card.review.at;
+}
+
+function decisionLines(card: ValidationExperiment, taskTitle?: string) {
+  return [
+    card.decision && "- **Decision**: " + card.decision,
+    card.nextAction && "- **Next action**: " + card.nextAction,
+    card.linkedTaskId && "- **Linked task**: " + (taskTitle || card.linkedTaskId),
+    card.review && "- " + reviewNote(card),
+  ].filter((line): line is string => Boolean(line));
+}
 
 export function validationExperimentToMarkdown(
   experiment: ValidationExperiment,
@@ -51,6 +68,7 @@ export function validationExperimentToMarkdown(
       experiment.confidenceManual ? " (manual)" : ""
     }`,
     `- **Evidence**: ${experiment.evidence.length} items`,
+    ...decisionLines(experiment, options.taskTitle),
     "",
     "## Evidence",
     "",
@@ -135,6 +153,7 @@ export function validationBoardToMarkdown(
         experiment.confidenceManual ? " (manual)" : " (auto)"
       }`,
       `- **Evidence**: ${experiment.evidence.length} items`,
+      ...decisionLines(experiment),
       "",
     );
 

@@ -208,6 +208,9 @@ export function decisionSourceFingerprint(source: DecisionSource) {
         note: item.note,
         source: item.source,
         signal: item.signal,
+        // Existing snapshots assumed a moderate weight. Recommendations also
+        // depend on the weight, so changing it must invalidate the brief.
+        ...(item.weight !== "moderate" ? { weight: item.weight } : {}),
         observedAt: item.observedAt,
       })),
     }),

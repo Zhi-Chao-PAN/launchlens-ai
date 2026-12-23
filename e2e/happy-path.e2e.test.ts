@@ -34,7 +34,7 @@ test.describe("LaunchLens AI end-to-end", () => {
     await expect(
       page.getByRole("button", { name: /B2B SaaS activation/i }),
     ).toBeVisible();
-    const ideaTextarea = page.locator("textarea").first();
+    const ideaTextarea = page.getByRole("textbox", { name: /^Product idea/i });
     await expect(ideaTextarea).not.toHaveValue("");
     await dismissQuickStart(page);
 

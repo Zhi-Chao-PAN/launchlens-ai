@@ -137,7 +137,7 @@ test.describe("Validation board power-user features", () => {
 
   test("slash key focuses search input", async ({ page }) => {
     await generateWorkspaceAndWaitForValidationLoop(page);
-    await page.locator("body").click();
+    await page.getByRole("heading", { level: 1, name: /go-to-market workspace/i }).click();
     await page.keyboard.press("/");
     await expect(page.getByPlaceholder(/search/i)).toBeFocused();
   });

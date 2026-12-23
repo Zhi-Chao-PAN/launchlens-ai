@@ -3,7 +3,8 @@
 import { pushOverlay } from "@/lib/launchlens/overlays";
 import { useFocusTrap } from "@/hooks/use-focus-trap";
 import { useEffect, useRef, useState } from "react";
-import { X } from "lucide-react";
+import { createPortal } from "react-dom";
+import { Keyboard, X } from "lucide-react";
 
 import {
   formatShortcut,
@@ -71,17 +72,17 @@ export function KeyboardShortcutsModal() {
 
   return (
     <>
-      {/* Floating help button ? placed at bottom-left so it does not overlap
-          with toasts which appear at bottom-right. */}
       <button
+        type="button"
         onClick={openModal}
+        title={t("shortcuts.showAria")}
         aria-label={t("shortcuts.showAria")}
-        className="fixed bottom-4 left-4 z-40 flex h-11 w-11 items-center justify-center rounded-full border border-input bg-card/90 text-base font-semibold text-foreground/80 shadow-sm backdrop-blur transition hover:border-accent hover:text-accent focus:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-1 print:hidden sm:h-9 sm:w-9 sm:text-sm" style={{ paddingBottom: "env(safe-area-inset-bottom, 0)" }}
+        className="flex size-9 shrink-0 items-center justify-center rounded-md border border-white/20 text-white/80 hover:border-white hover:text-white print:hidden"
       >
-        ?
+        <Keyboard className="size-4" aria-hidden="true" />
       </button>
 
-      {isOpen && (
+      {isOpen && createPortal(
         <div
           className={[
             "fixed inset-0 z-50 flex items-center justify-center p-4",
@@ -95,7 +96,7 @@ export function KeyboardShortcutsModal() {
         >
           <div
             className={[
-              "w-[min(28rem,calc(100vw-2rem))] rounded-lg border border-card bg-card shadow-xl",
+              "max-h-[calc(100dvh-2rem)] w-[min(28rem,calc(100vw-2rem))] overflow-y-auto rounded-lg border border-card bg-card shadow-xl",
               mounted ? "opacity-100 scale-100 translate-y-0" : "opacity-0 scale-95 translate-y-2",
               "motion-safe:transition-all motion-safe:duration-200 motion-safe:ease-out",
             ].join(" ")}
@@ -260,7 +261,8 @@ export function KeyboardShortcutsModal() {
               {t("shortcuts.footerEnd")}
             </div>
           </div>
-        </div>
+        </div>,
+        document.body,
       )}
     </>
   );

@@ -41,13 +41,63 @@ Audience: solo founders, tiny SaaS teams, and technical product managers who nee
 
 Current maturity: portfolio-ready. The product loop is generate -> edit -> collect evidence -> synthesize an evidence-grounded AI decision brief -> link execution -> save/recover/share -> export.
 
-## Product Preview
+## Review one decision locally
+
+Open the workspace in **Execution workspace** or **Full evidence view**.
+The **Evidence review** panel appears first. You can start with your own
+observation before generating a plan. Save or export your work before
+generating another workspace or switching examples.
+
+![Evidence review with opposing observations and a founder editing the next action](docs/evidence-review.png)
+
+The screenshot uses synthetic walkthroughs. To try the same flow locally,
+start with a fresh browser profile and run `npm ci` followed by `npm run dev`.
+
+1. At [localhost:3000](http://localhost:3000), dismiss the tour. Choose
+   **Test a new hypothesis**. Enter “Teams will book a second trial before leaving the first.”
+2. Enter “Walkthrough A” and “The lead booked a slot unaided.” Select
+   **Supports**, then **Save and review evidence**. The question and
+   observation enter the same board together.
+3. Choose **Add another observation**. Enter “Walkthrough B” and “The buyer
+   needed an email link to check availability.” Select **Challenges** and save.
+   Compare the sources. The panel flags disagreement and repeated source
+   labels. A count describes observations, never a count of people.
+4. Choose an assessment, write your decision and a next action, optionally
+   link a task, then choose **Save decision**. Download the private Markdown
+   notes. Refresh to resume the latest review, then add another observation
+   to see the request to review the decision again.
+
+Evidence review runs in the loaded page without an AI request. A fresh load
+or refresh still needs the app server. Save a decision before downloading
+notes to include your edits. Browser storage failures leave the session
+usable and display a download reminder. Clearing storage removes local
+records. Private workspace JSON restores the full board. Public shares
+include the hypothesis, assessment, decision and next action. Keep personal
+data out of those fields. Sources, observations and review metadata stay
+out of the public summary.
+
+The panel treats hypotheses containing marked examples as read-only and
+excludes marked examples from its signal counts. Use the full validation
+board below for advanced edits. Its overall progress includes examples when
+present. An older backup without provenance cannot identify sample rows.
+
+Run the focused checks with installed dependencies and Chromium.
+
+```bash
+npm test -- src/lib/launchlens/evidence-review.test.ts
+npm run test:e2e -- evidence-review --retries=0
+```
+
+<details>
+<summary>Earlier workspace previews used by the visual regression fixtures</summary>
 
 ![LaunchLens AI desktop go-to-market workspace](public/screenshots/launchlens-desktop.png)
 
 <p align="center">
   <img src="public/screenshots/launchlens-mobile.png" alt="LaunchLens AI mobile workspace" width="390" />
 </p>
+
+</details>
 
 ## Current Product Flow
 
@@ -89,7 +139,7 @@ Press `?` anywhere in the app to see the shortcuts help panel. Shortcuts are aut
 
 1. Start the app with `npm run dev`.
 2. Select the `B2B SaaS activation` sample brief.
-3. Click `Generate workspace`.
+3. Choose `Full evidence view` to inspect the sample. Generating a new plan starts a clean board.
 4. In `Validation loop`, review the first evidence-backed hypothesis and its product decision.
 5. In `AI decision copilot`, inspect the evidence-bound recommendation and grounded claims.
 6. Click `Regenerate brief` and confirm the brief is saved without exposing provider internals.

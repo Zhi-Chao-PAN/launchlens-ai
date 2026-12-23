@@ -57,6 +57,9 @@ import { ErrorBoundary } from "@/components/error-boundary";
 import { CommandPalette } from "@/components/command-palette";
 import { ShortcutsHelp } from "@/components/shortcuts-help";
 import { useWorkspaceCommands } from "@/hooks/use-workspace-commands";
+import { containsSample } from "@/lib/launchlens/evidence-review";
+import { KeyboardShortcutsModal } from "@/components/keyboard-shortcuts-modal";
+import { EvidenceReview } from "@/components/evidence-review";
 import { ValidationBoard } from "@/components/validation-board";
 import { copyTextToClipboard, downloadTextFile } from "@/lib/launchlens/clipboard";
 import { safeMarkdownFilename, workspaceToMarkdown } from "@/lib/launchlens/markdown-export";
@@ -530,7 +533,7 @@ function WorkspaceMetric({
       onMouseEnter={analysisActive ? onInspect : undefined}
       onFocus={analysisActive ? onInspect : undefined}
       className={[
-        "relative min-h-[118px] overflow-hidden rounded-md border p-4 shadow-[0_24px_80px_-64px_rgba(17,19,18,0.5)] before:absolute before:inset-x-0 before:top-0 before:h-0.5",
+        "relative overflow-hidden rounded-md border p-3 before:absolute before:inset-x-0 before:top-0 before:h-0.5",
         analysisActive ? "cursor-help transition hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-1 motion-reduce:hover:translate-y-0" : "",
         metricToneClass[tone],
       ].join(" ")}
@@ -543,7 +546,7 @@ function WorkspaceMetric({
           <Icon className="size-3.5 text-current" aria-hidden="true" />
         </span>
       </div>
-      <p className="mt-3 break-words font-mono text-xl font-semibold leading-7 tabular-nums text-foreground">
+      <p className="mt-1 break-words text-lg font-semibold leading-6 tabular-nums text-foreground">
         {value}
       </p>
       <p className="mt-1 text-xs leading-5 text-muted">{detail}</p>
@@ -841,7 +844,20 @@ export function LaunchWorkspace({
 }: LaunchWorkspaceProps) {
   const [input, setInput] = useState(initialInput);
   const [workspace, setWorkspace] = useState(initialWorkspace);
-  const [execution, setExecution] = useState(initialExecution);
+  // A replacement invalidates undo snapshots and in-flight AI responses from the previous board.
+  const [{ execution, epoch }, replaceBoard] = useState({ execution: initialExecution, epoch: 0 });
+  const [reviewSession, setReviewSession] = useState(0);
+  const [temporary, setTemporary] = useState(false);
+  const commitReview = useCallback((next: WorkspaceExecutionState) => {
+    replaceBoard((prev) => ({ execution: next, epoch: prev.epoch + 1 }));
+  }, []);
+  const setExecution = useCallback((next: WorkspaceExecutionState) => {
+    commitReview(next);
+    setReviewSession((session) => session + 1);
+  }, [commitReview]);
+  const editBoard = useCallback((next: WorkspaceExecutionState) => {
+    replaceBoard((prev) => prev.epoch === epoch ? { execution: next, epoch } : prev);
+  }, [epoch]);
   const [briefSource, setBriefSource] =
     useState<LaunchLensWorkspaceSourceBrief | null>(
       initialWorkspace.sourceBrief ?? null,
@@ -1168,8 +1184,8 @@ export function LaunchWorkspace({
 
   const saveLabel = useMemo(() => {
     void nowTick; // used as a periodic refresh tick
-    return formatSaveLabel({ isStorageReady, savedAt });
-  }, [isStorageReady, savedAt, nowTick]);
+    return temporary ? t("review.unsaved") : formatSaveLabel({ isStorageReady, savedAt });
+  }, [isStorageReady, savedAt, nowTick, t, temporary]);
 
 
   const generationModeLabel = formatGenerationModeLabel({
@@ -1247,12 +1263,14 @@ export function LaunchWorkspace({
     reset: () => resetLocalWorkspace(),
   });
 
-    const executionProgress = useMemo(
+  const executionProgress = useMemo(
     () => evaluateExecutionProgress(execution),
     [execution],
   );
 
   useEffect(() => {
+    // Switching language must not reload the board or discard an in-progress review.
+    if (isStorageReady) return;
     let cancelled = false;
 
     window.setTimeout(() => {
@@ -1318,7 +1336,7 @@ export function LaunchWorkspace({
     return () => {
       cancelled = true;
     };
-  }, [showToast, t]);
+  }, [isStorageReady, setExecution, showToast, t]);
 
   useEffect(() => {
     if (!isStorageReady) {
@@ -1340,21 +1358,17 @@ export function LaunchWorkspace({
       // Flash the saved indicator and update timestamp label.
       // Defer to next tick to avoid cascading re-renders inside the effect.
       window.setTimeout(() => {
+        setTemporary(false);
         setSavedAt(nextSavedAt);
         setSaveFlash(true);
         window.setTimeout(() => setSaveFlash(false), 900);
         srSave("Workspace saved locally.");
       }, 0);
 
-      // Flash the saved indicator so users see the save took effect.
-      // Defer to next tick to avoid cascading re-renders inside the effect.
-      window.setTimeout(() => {
-        setSaveFlash(true);
-        window.setTimeout(() => setSaveFlash(false), 900);
-        srSave("Workspace saved locally.");
-      }, 0);
     } catch {
       window.setTimeout(() => {
+        setTemporary(true);
+        setSavedAt(null);
         showToast(t("toast.storageUnavailable"), "error");
       }, 0);
     }
@@ -1570,18 +1584,11 @@ export function LaunchWorkspace({
         setFallbackNotice("");
       }
       setIsBriefOpen(false);
-      // Move keyboard/screen-reader focus to the validation board so AT
-      // users land on the generated workspace without an extra tab sequence.
       window.requestAnimationFrame(() => {
-        const board = document.getElementById("validation-board");
-        if (board) {
-          board.setAttribute("tabindex", "-1");
-          board.focus({ preventScroll: false });
-          board.scrollIntoView({ behavior: "smooth", block: "start" });
-        } else {
-          const main = document.getElementById("workspace-main");
-          if (main) main.focus?.({ preventScroll: false });
-        }
+        const target = document.getElementById("evidence-review") ?? document.getElementById("workspace-main");
+        target?.setAttribute("tabindex", "-1");
+        target?.focus({ preventScroll: true });
+        target?.scrollIntoView({ block: "start" });
       });
     } catch (caught) {
       if (caught instanceof DOMException && caught.name === "AbortError") {
@@ -1785,7 +1792,10 @@ export function LaunchWorkspace({
   function parseAndPreviewImport(text: string) {
     try {
       const result = workspaceFromJson(text);
-      setImportPreview(result);
+      if (!isLaunchLensWorkspace(result.workspace)) throw new Error(t("review.invalidBackup"));
+      const restored = normalizeExecutionState(result.execution, result.workspace);
+      if (!restored) throw new Error(t("review.invalidBackup"));
+      setImportPreview(result.execution ? { ...result, execution: restored } : result);
       showToast(t("toast.parsedSuccess"), "info");
     } catch (error) {
       const msg = error instanceof Error ? error.message : "Unknown import error";
@@ -1941,7 +1951,8 @@ export function LaunchWorkspace({
       insight: "validation",
       label: t("metrics.validation"),
       value: `${executionProgress.score}%`,
-      detail: t("metrics.validationDetail", { with: executionProgress.withEvidence, total: executionProgress.total }),
+      detail: t("metrics.validationDetail", { with: executionProgress.withEvidence, total: executionProgress.total })
+        + (execution.experiments.some(containsSample) ? " · " + t("review.includesSamples") : ""),
       icon: BarChart3,
       tone: validationTone,
     },
@@ -2018,9 +2029,9 @@ export function LaunchWorkspace({
         isSwitching ? "opacity-40 pointer-events-none transition-opacity duration-150 ease-out motion-reduce:transition-none" : "transition-opacity duration-200 ease-out motion-reduce:transition-none",
       ].join(" ")}
     >
-      <div className="mx-auto flex w-full max-w-[1480px] flex-col gap-5 px-4 py-4 pb-20 sm:px-6 sm:py-5 sm:pb-8 lg:px-8">
-        <header className="sticky top-0 z-30 -mx-4 border-b border-white/10 bg-[#111312] px-4 py-3 text-white shadow-[0_18px_70px_-44px_rgba(17,19,18,0.88)] backdrop-blur sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8">
-          <div className="mx-auto flex max-w-[1480px] flex-col gap-3 2xl:flex-row 2xl:flex-wrap 2xl:items-center 2xl:justify-between">
+      <div className="mx-auto flex w-full max-w-[1480px] flex-col gap-4 px-4 pb-20 sm:px-6 sm:pb-8 lg:px-8">
+        <header className="z-30 -mx-4 lg:sticky lg:top-0 border-b border-white/10 bg-[#111312] px-4 py-3 text-white shadow-[0_18px_70px_-44px_rgba(17,19,18,0.88)] backdrop-blur sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8">
+          <div className="mx-auto flex max-w-[1480px] flex-wrap items-center justify-between gap-3">
             <div className="flex min-w-0 items-center gap-3">
               <span className="flex size-10 shrink-0 items-center justify-center rounded-md bg-white text-[#111312]">
                 <Compass className="size-5" aria-hidden="true" />
@@ -2040,12 +2051,12 @@ export function LaunchWorkspace({
 
             <nav
               aria-label={t("header.navAria")}
-              className="grid grid-cols-3 gap-1 rounded-md border border-white/10 bg-white/[0.06] p-1 sm:flex sm:overflow-x-auto"
+              className="order-last flex w-full items-center gap-1 overflow-x-auto border-t border-white/10 pt-1.5"
             >
               <WorkspaceNavLink href="#founder-brief" label={t("nav.brief")} icon={Sparkles} />
               <WorkspaceNavLink href="#cloud-workspaces-section" label={t("nav.history")} icon={History} />
               {showEvidenceLoop && (
-                <WorkspaceNavLink href="#workspace-main" label={t("nav.evidence")} icon={BarChart3} />
+                <WorkspaceNavLink href="#evidence-review" label={t("nav.evidence")} icon={BarChart3} />
               )}
               {showDecisionLayer && (
                 <WorkspaceNavLink href="#decision-copilot-section" label={t("nav.decisions")} icon={Workflow} />
@@ -2055,7 +2066,7 @@ export function LaunchWorkspace({
               <WorkspaceNavLink href="/readiness" label={t("nav.readiness")} icon={ShieldCheck} />
             </nav>
 
-            <div className="flex items-center gap-2 overflow-x-auto pb-1 text-sm sm:pb-0 xl:justify-end">
+            <div className="flex flex-wrap items-center gap-2 text-sm xl:justify-end">
               <span className={`hidden items-center gap-2 rounded-md border border-white/10 bg-white/[0.08] px-3 py-2 text-white/70 transition-colors sm:flex ${saveFlash ? "border-accent bg-accent/20 text-white" : ""}`}>
                 <Save className="size-4 text-accent" aria-hidden="true" />
                 {saveLabel}
@@ -2073,15 +2084,28 @@ export function LaunchWorkspace({
               <ThemeToggle />
               <SystemStatus />
               <ReplayTourButton />
+              <KeyboardShortcutsModal />
             </div>
           </div>
         </header>
 
+        {showEvidenceLoop && (
+          <ErrorBoundary label={t("review.title")}>
+            <EvidenceReview
+              key={reviewSession}
+              execution={execution}
+              workspace={workspace}
+              onChange={commitReview}
+              temporary={temporary}
+            />
+          </ErrorBoundary>
+        )}
+
         <section
           aria-label={t("metrics.sectionAria")}
           className={[
-            "grid gap-3",
-            compactProfile ? "sm:grid-cols-2 xl:grid-cols-2" : "sm:grid-cols-2 xl:grid-cols-5",
+            "grid grid-cols-2 gap-2",
+            compactProfile ? "" : "md:grid-cols-3 lg:grid-cols-5",
           ].join(" ")}
         >
           {visibleMetricItems.map((metric) => (
@@ -2103,123 +2127,22 @@ export function LaunchWorkspace({
           aria-label={t("profile.sectionAria")}
           onMouseEnter={() => inspect("profile")}
           onFocusCapture={() => inspect("profile")}
-          className="overflow-hidden rounded-md border border-card bg-[radial-gradient(circle_at_top_left,rgba(83,180,143,0.18),transparent_34%),linear-gradient(135deg,rgba(255,255,255,0.06),rgba(255,255,255,0))] bg-card shadow-[0_30px_96px_-72px_rgba(17,19,18,0.72)] 2xl:col-start-1"
+          className="min-w-0 rounded-md border border-card bg-card 2xl:col-start-1"
         >
-          <div className="border-b border-input/70 px-4 py-4">
-            <div className="flex flex-col gap-4 xl:flex-row xl:items-start xl:justify-between">
-              <div className="max-w-2xl">
-                <p className="font-mono text-[11px] font-semibold uppercase tracking-[0.12em] text-accent">
-                  {t("profile.eyebrow")}
-                </p>
-                <h2 className="mt-1 text-xl font-semibold tracking-[-0.02em] text-foreground">
-                  {t("profile.title")}
-                </h2>
-                <p className="mt-2 max-w-xl text-sm leading-6 text-foreground/72">
-                  {t("profile.body")}
-                </p>
-              </div>
-
-              <div className="rounded-md border border-accent/25 bg-accent/10 px-3 py-2 text-sm leading-6 text-foreground/78 xl:max-w-sm">
-                <div className="flex items-start gap-2">
-                  <ShieldCheck className="mt-0.5 size-4 shrink-0 text-accent" aria-hidden="true" />
-                  <div>
-                    <p className="font-semibold text-foreground">
-                      {t("profile.integrityLabel")}
-                    </p>
-                    <p className="mt-1 text-xs leading-5 text-muted">
-                      {t("profile.integrityBody")}
-                    </p>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <div className="p-4">
-            <div className="grid min-w-0 gap-3 md:grid-cols-3">
-              {OUTPUT_PROFILES.map((profile) => {
-                const selected = outputProfile === profile.id;
-                const ProfileIcon = profile.icon;
-                return (
-                  <button
-                    key={profile.id}
-                    type="button"
-                    aria-pressed={selected}
-                    onClick={() => setOutputProfile(profile.id)}
-                    className={[
-                      "group rounded-md border p-3 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-1",
-                      selected
-                        ? "border-accent bg-accent text-primary-text shadow-[0_22px_80px_-46px_rgba(45,126,98,0.86)]"
-                        : "border-input bg-input/55 text-foreground hover:border-accent hover:bg-input",
-                    ].join(" ")}
-                  >
-                    <span className="flex items-start justify-between gap-3">
-                      <span>
-                        <span className={[
-                          "font-mono text-[10px] font-semibold uppercase tracking-[0.12em]",
-                          selected ? "text-primary-text/70" : "text-muted",
-                        ].join(" ")}>
-                          {t(profile.labelKey)}
-                        </span>
-                        <span className="mt-1 block text-sm font-semibold">
-                          {t(profile.titleKey)}
-                        </span>
-                      </span>
-                      <span className={[
-                        "flex size-8 shrink-0 items-center justify-center rounded-md border",
-                        selected
-                          ? "border-primary-text/18 bg-primary-text/12"
-                          : "border-input bg-card/70 text-accent",
-                      ].join(" ")}>
-                        <ProfileIcon className="size-4" aria-hidden="true" />
-                      </span>
-                    </span>
-                    <span className={[
-                      "mt-1 block text-xs leading-5",
-                      selected ? "text-primary-text/78" : "text-foreground/65",
-                    ].join(" ")}>
-                      {t(profile.descriptionKey)}
-                    </span>
-                    <span className="mt-3 grid gap-2 text-[11px] leading-4">
-                      <span className={[
-                        "rounded-md border px-2 py-1.5",
-                        selected
-                          ? "border-primary-text/14 bg-primary-text/10 text-primary-text/78"
-                          : "border-input bg-card/55 text-muted",
-                      ].join(" ")}>
-                        <span className="font-semibold">{t("profile.audienceLabel")}</span>{" "}
-                        {t(profile.audienceKey)}
-                      </span>
-                      <span className="flex items-center justify-between gap-2">
-                        <span className={selected ? "text-primary-text/72" : "text-muted"}>
-                          {t("profile.densityLabel")} · {t(profile.densityKey)}
-                        </span>
-                        <span className="flex gap-1" aria-hidden="true">
-                          {[1, 2, 3].map((level) => (
-                            <span
-                              key={level}
-                              className={[
-                                "h-1.5 w-5 rounded-full",
-                                level <= profile.densityLevel
-                                  ? selected
-                                    ? "bg-primary-text/78"
-                                    : "bg-accent"
-                                  : selected
-                                    ? "bg-primary-text/20"
-                                    : "bg-input",
-                              ].join(" ")}
-                            />
-                          ))}
-                        </span>
-                      </span>
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-            <p className="mt-3 inline-flex rounded-md border border-input bg-input/65 px-3 py-1.5 text-xs font-medium leading-5 text-muted">
-              {t(profileNoticeKey)}
-            </p>
+          <div className="flex flex-wrap items-center gap-2 p-3">
+            <h2 className="mr-2 text-sm font-semibold text-foreground">{t("profile.eyebrow")}</h2>
+            {OUTPUT_PROFILES.map((profile) => {
+              const ProfileIcon = profile.icon;
+              return (
+                <button key={profile.id} type="button" aria-pressed={outputProfile === profile.id}
+                  title={t(profile.descriptionKey)} onClick={() => setOutputProfile(profile.id)}
+                  className="flex min-h-11 items-center gap-2 rounded-md border border-input px-3 text-sm font-medium hover:border-accent aria-pressed:bg-accent aria-pressed:text-primary-text">
+                  <ProfileIcon className="size-4" aria-hidden="true" />
+                  {t(profile.titleKey)}
+                </button>
+              );
+            })}
+            <p className="w-full text-xs text-muted">{t(profileNoticeKey)}</p>
           </div>
         </section>
 
@@ -2234,7 +2157,7 @@ export function LaunchWorkspace({
         />
 
         <div className="grid min-w-0 gap-5 lg:grid-cols-[372px_minmax(0,1fr)] 2xl:col-start-1">
-          <aside id="founder-brief" aria-label={t("brief.asideAria")} className="min-w-0 rounded-md border border-card bg-card p-4 shadow-[0_30px_90px_-72px_rgba(17,19,18,0.62)] lg:sticky lg:top-24 lg:self-start">
+          <aside id="founder-brief" aria-label={t("brief.asideAria")} className="min-w-0 rounded-md border border-card bg-card p-4 shadow-[0_30px_90px_-72px_rgba(17,19,18,0.62)] lg:sticky lg:top-36 lg:self-start">
             <div className="flex items-center justify-between gap-3">
               <div className="flex min-w-0 items-center gap-3">
                 <span className="flex size-9 shrink-0 items-center justify-center rounded-md bg-foreground text-background">
@@ -2945,7 +2868,8 @@ export function LaunchWorkspace({
                   <ValidationBoard
                     execution={execution}
                     tasks={workspace.tasks}
-                    onChange={setExecution}
+                    key={epoch}
+                    onChange={editBoard}
                   />
                 </section>
               </ErrorBoundary>
@@ -2974,7 +2898,8 @@ export function LaunchWorkspace({
                 <ErrorBoundary label={t("decision.copilotLabel")}>
                   <DecisionCopilot
                     execution={execution}
-                    onChange={setExecution}
+                    key={epoch}
+                    onChange={editBoard}
                   />
                 </ErrorBoundary>
               </div>

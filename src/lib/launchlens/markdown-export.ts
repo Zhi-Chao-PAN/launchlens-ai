@@ -1,4 +1,6 @@
 import type { LaunchLensWorkspace } from "./types";
+import { decisionBriefIsCurrent } from "./decision";
+import { reviewNote } from "./validation-export";
 import { formatEvidenceSource } from "./evidence-labels";
 import {
   taskIdentity,
@@ -60,7 +62,7 @@ export function workspaceToMarkdown(
                   )
                   .join("\n")
               : "  - No evidence recorded";
-          const decisionBrief = experiment.decisionBrief
+          const decisionBrief = experiment.decisionBrief && decisionBriefIsCurrent(experiment)
             ? `
 - AI recommendation: ${experiment.decisionBrief.recommendation}
 - AI evidence strength: ${experiment.decisionBrief.evidenceStrength}
@@ -91,7 +93,7 @@ ${experiment.decisionBrief.nextActions.map((item) => `  - ${item}`).join("\n")}`
 
 - Status: ${experiment.status}
 - Confidence: ${experiment.confidence}
-- Decision: ${experiment.decision || "Pending"}
+- Decision: ${experiment.decision || "Pending"}${experiment.review ? "\n- " + reviewNote(experiment) : ""}
 - Next action: ${experiment.nextAction || "Pending"}
 - Linked task: ${linkedTask?.title ?? "None"}
 - Evidence:

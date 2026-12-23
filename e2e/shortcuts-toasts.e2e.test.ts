@@ -67,11 +67,15 @@ test.describe("Keyboard shortcuts", () => {
   }) => {
     await gotoHomeReady(page);
 
-    await page.locator("body").click();
+    // A slash belongs to the draft when a field is active.
+    const draft = page.getByRole("textbox", { name: "What did you observe?" });
+    await draft.press("/");
+    await expect(draft).toHaveValue("/");
+    await page.getByRole("heading", { level: 1, name: /go-to-market workspace/i }).click();
     await page.keyboard.press("/");
     await expect(page.getByPlaceholder(/search/i)).toBeFocused();
 
-    await page.locator("body").click();
+    await page.getByRole("heading", { level: 1, name: /go-to-market workspace/i }).click();
     await page.keyboard.press("Control+k");
     const palette = page.getByRole("dialog", { name: /command palette/i });
     await expect(palette).toBeVisible();

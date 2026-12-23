@@ -74,6 +74,8 @@ import {
   DEFAULT_PROGRESS_WEIGHTS,
   DECISION_BIASED_WEIGHTS,
   EVIDENCE_BIASED_WEIGHTS,
+  EVIDENCE_SOURCE_MAX as SOURCE_MAX,
+  EVIDENCE_NOTE_MAX as NOTE_MAX,
   MAX_ASSUMPTION_CHARS,
   MAX_EVIDENCE_PER_EXPERIMENT,
   MAX_EXPERIMENTS,
@@ -454,8 +456,6 @@ export function ValidationBoard({
       }, 50);
     },
   });
-    const SOURCE_MAX = 80;
-  const NOTE_MAX = 500;
   const sourceLen = draft.source.length;
   const noteLen = draft.note.length;
   const sourceError = (
